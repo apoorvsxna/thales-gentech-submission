@@ -29,6 +29,10 @@
                <i icon-name="settings"></i>
                Settings
                </button>
+               <button class="nav-button" onclick="showPage('wingman')">
+               <i icon-name="bot"></i>
+               Wingman
+               </button>
             </div>
          </div>
       </nav>
@@ -168,6 +172,31 @@
             </div>
          </div>
       </div>
+      <!-- Wingman Page -->
+<div id="wingmanPage" class="page">
+    <div class="card">
+        <header class="section-header">
+            <h2>Wingman</h2>
+            <small class="help-text">Writing rules for Judge since 2025</small>
+        </header>
+        <div id="chatContainer" class="chat-container">
+            <div id="chatMessages" class="chat-messages">
+                <!-- AI welcome message will be here -->
+                <div class="chat-message bot">
+                    <div class="message-content">
+                        This is your wingman speaking. I'm familiar with the syntax and can help you write rules.
+                    </div>
+                </div>
+            </div>
+            <div class="chat-input-area">
+                <textarea id="userInput" class="input-field" placeholder="Ask Wingman..."></textarea>
+                <button id="sendMessageBtn" class="button">
+                    <i icon-name="send"></i>
+                </button>
+               </div>
+         </div>
+      </div>
+   </div>
       <!-- Scripts -->
       <script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js"></script>
       <script src="https://unpkg.com/lucide@latest"></script>

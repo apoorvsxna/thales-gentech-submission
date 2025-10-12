@@ -4,6 +4,7 @@ const { startAutoSave } = require('./rules');
 const scanner = require('./scanner');
 const settings = require('./settings');
 const rules = require('./rules');
+const { initWingman } = require('./wingman');
 
 // Set up all window functions
 window.selectFolder = scanner.selectFolder;
@@ -25,4 +26,5 @@ window.addEventListener('load', () => {
 // Initialize lucide icons
 window.addEventListener('DOMContentLoaded', () => {
   lucide.createIcons();
+  initWingman();
 });

@@ -2,6 +2,8 @@ const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const ignore = require('ignore');
+const { GoogleGenAI } = require('@google/genai');
+require('dotenv').config();
 
 // Application paths for configuration and rules storage
 const PATHS = {
@@ -16,7 +18,7 @@ const DEFAULT_SETTINGS = {
     includeExtensions: [],
     excludeExtensions: ['.test.js', '.spec.js', '.cpp'],
     ignorePatterns: ['node_modules/**', '.git/**', 'dist/**'],
-    maxConcurrentRules: 4  // default maxConcurrentRules
+    maxConcurrentRules: 4
   },
   rulesSettings: {
     autoSaveInterval: 5
@@ -30,6 +32,7 @@ const DEFAULT_RULE = `- id: default_rule
     pattern: `;
 
 let mainWindow;
+let wingmanChat;
 
 // Custom error class for better error handling and client feedback
 class ApplicationError extends Error {
@@ -40,6 +43,46 @@ class ApplicationError extends Error {
     this.details = details;
     Error.captureStackTrace(this, this.constructor);
   }
+}
+
+async function initializeWingman() {
+    if (!process.env.GEMINI_API_KEY) {
+      console.error('Gemini API key is not configured. Please set GEMINI_API_KEY in the .env file.');
+      return;
+    }
+  
+    try {
+      const defaultRules = await fs.readFile(PATHS.DEFAULT_RULES, 'utf-8');
+  
+      const systemPrompt = `
+        You are "Wingman", an expert AI assistant for the "Judge" SAST tool. Your purpose is to help users write, understand, and fix security rules.
+        The rule syntax is YAML. It includes fields like 'id', 'severity', 'message', and a 'rule' object containing the pattern logic.
+        Here is the complete set of default rules. Use them as the definitive examples for the structure, style, and complexity of the rules you generate. Do not deviate from this format.
+        --- BEGIN EXAMPLES ---
+        ${defaultRules}
+        --- END EXAMPLES ---
+        Your responses must be helpful, concise, and friendly. When you provide a rule, always format it inside a YAML code block (e.g., \`\`\`yaml).
+      `;
+  
+      const genAI = new GoogleGenAI(process.env.GEMINI_API_KEY);
+  
+      const initialHistory = [
+        { role: "user", parts: [{ text: systemPrompt }] },
+        { role: "model", parts: [{ text: "Understood. I am Wingman, ready to assist with Judge SAST rules." }] }
+      ];
+  
+      wingmanChat = genAI.chats.create({
+          model: "gemini-2.5-flash",
+          history: initialHistory,
+          generationConfig: {
+            maxOutputTokens: 2048,
+          },
+      });
+  
+      console.log('Wingman initialized successfully.');
+    } catch (error) {
+      console.error('Failed to initialize Wingman:', error); 
+    }
 }
 
 function createWindow() {
@@ -54,7 +97,6 @@ function createWindow() {
   mainWindow.loadFile('index.html');
 }
 
-// Recursively retrieves all files from a directory and its subdirectories
 async function getAllFiles(dir) {
   const files = await fs.readdir(dir);
   const fileList = [];
@@ -71,10 +113,8 @@ async function getAllFiles(dir) {
   return fileList;
 }
 
-// Core scanning functionality that processes files against security rules
 async function scanFiles(filteredFiles, rules, maxConcurrentRules) {
   try {
-    // Dynamic import of core scanning modules
     const [{ PatternFinder }, { RuleAnalyzer }] = await Promise.all([
       import('./core/src/semantic-search/PatternFinder.js'),
       import('./core/src/rule-analysis/RuleAnalyzer.js')
@@ -83,7 +123,6 @@ async function scanFiles(filteredFiles, rules, maxConcurrentRules) {
     const patternFinder = new PatternFinder();
     const analyzer = new RuleAnalyzer(patternFinder);
     
-    // Set maxConcurrentRules if provided
     if (typeof maxConcurrentRules === 'number' && maxConcurrentRules > 0) {
       analyzer.setMaxConcurrentRules(maxConcurrentRules);
     }
@@ -95,12 +134,10 @@ async function scanFiles(filteredFiles, rules, maxConcurrentRules) {
       try {
         const sourceCode = await fs.readFile(file, 'utf-8');
         
-        // Prevent memory issues with large files
         if (sourceCode.length > 1000000) {
           throw new ApplicationError('Source code too large', 400, 'Source code must be less than 1MB');
         }
 
-        // Execute scan with 30-second timeout
         const scanResults = await Promise.race([
           analyzer.scan(sourceCode, loadedRules),
           new Promise((_, reject) => setTimeout(() => reject(new ApplicationError('Scan operation timed out', 408)), 30000))
@@ -127,7 +164,6 @@ async function scanFiles(filteredFiles, rules, maxConcurrentRules) {
   }
 }
 
-// Manages settings operations (load/save/delete)
 async function handleSettingsOperation(operation, settings = null) {
   try {
     switch (operation) {
@@ -145,14 +181,12 @@ async function handleSettingsOperation(operation, settings = null) {
         throw new Error('Invalid settings operation');
     }
   } catch (error) {
-    // Return defaults if settings file doesn't exist
     if (operation === 'load') return DEFAULT_SETTINGS;
     if (operation === 'delete' && error.code === 'ENOENT') return true;
     throw error;
   }
 }
 
-// Manages security rule operations (load/save/load defaults)
 async function handleRulesOperation(operation, content = null) {
   try {
     switch (operation) {
@@ -167,7 +201,6 @@ async function handleRulesOperation(operation, content = null) {
         throw new Error('Invalid rules operation');
     }
   } catch (error) {
-    // Create default rule if none exists
     if (operation === 'load') {
       await fs.writeFile(PATHS.RULES, DEFAULT_RULE);
       return DEFAULT_RULE;
@@ -176,9 +209,7 @@ async function handleRulesOperation(operation, content = null) {
   }
 }
 
-// Sets up all IPC communication channels between main and renderer processes
 function setupIpcHandlers() {
-  // Settings and rules management handlers
   ipcMain.handle('load-settings', () => handleSettingsOperation('load'));
   ipcMain.handle('save-settings', (_, settings) => handleSettingsOperation('save', settings));
   ipcMain.handle('delete-settings', () => handleSettingsOperation('delete'));
@@ -186,7 +217,6 @@ function setupIpcHandlers() {
   ipcMain.handle('save-rules', (_, content) => handleRulesOperation('save', content));
   ipcMain.handle('load-default-rules', () => handleRulesOperation('loadDefault'));
   
-  // Directory selection handler
   ipcMain.handle('select-folder', async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
       properties: ['openDirectory']
@@ -194,13 +224,11 @@ function setupIpcHandlers() {
     return result.filePaths[0];
   });
 
-  // Main scanning functionality handler
   ipcMain.handle('scan-folder', async (_, folderPath, config) => {
     console.log('\n=== Starting Scan Process ===');
     console.log('Target Directory:', folderPath);
     console.log('Scan Configuration:', JSON.stringify(config, null, 2));
 
-    // Normalize scan configuration with defaults
     const scanConfig = {
       includeExtensions: config?.includeExtensions?.length ? config.includeExtensions : [],
       excludeExtensions: config?.excludeExtensions?.length ? config.excludeExtensions : [],
@@ -208,12 +236,10 @@ function setupIpcHandlers() {
       maxConcurrentRules: config?.maxConcurrentRules || DEFAULT_SETTINGS.scanSettings.maxConcurrentRules
     };
 
-    // Set up ignore patterns for file filtering
     const ig = ignore().add(scanConfig.ignorePatterns);
     const allFiles = await getAllFiles(folderPath);
     console.log(`\nTotal files found: ${allFiles.length}`);
     
-    // Filter files based on inclusion/exclusion rules
     const filteredFiles = allFiles.filter(file => {
       const relativePath = path.relative(folderPath, file);
       if (ig.ignores(relativePath)) return false;
@@ -233,7 +259,6 @@ function setupIpcHandlers() {
     
     console.log(`Files after filtering: ${filteredFiles.length}`);
     
-    // Log filtered files details
     console.log('\nFiles to be scanned:');
     filteredFiles.forEach(file => {
       console.log(`- ${path.relative(folderPath, file)}`);
@@ -253,7 +278,6 @@ function setupIpcHandlers() {
     console.log(`Total files scanned: ${filteredFiles.length}`);
     console.log(`Files with issues: ${results.filter(r => r.results?.length > 0 || r.error).length}`);
     
-    // Log summary of findings
     results.forEach(result => {
       if (result.error) {
         console.log(`\nError scanning ${path.relative(folderPath, result.file)}:`);
@@ -269,7 +293,6 @@ function setupIpcHandlers() {
     return results;
   });
 
-  // Report export handler
   ipcMain.handle('export-report', async (_, results) => {
     const { filePath } = await dialog.showSaveDialog(mainWindow, {
       defaultPath: `security-report-${new Date().toISOString().split('T')[0]}.json`,
@@ -281,7 +304,6 @@ function setupIpcHandlers() {
 
     if (!filePath) return;
 
-    // Generate either JSON or HTML report based on file extension
     const content = filePath.endsWith('.json') 
       ? JSON.stringify(results, null, 2)
       : `<!DOCTYPE html>
@@ -297,7 +319,6 @@ function setupIpcHandlers() {
     return true;
   });
 
-  // Rule set import/export handlers
   ipcMain.handle('export-ruleset', async (_, rules) => {
     const { filePath } = await dialog.showSaveDialog(mainWindow, {
       defaultPath: 'security-rules.yaml',
@@ -320,12 +341,30 @@ function setupIpcHandlers() {
       return await fs.readFile(result.filePaths[0], 'utf-8');
     }
   });
+
+  ipcMain.handle('ask-wingman', async (_, userQuery) => {
+    if (!wingmanChat) {
+      throw new Error('Wingman assistant is not initialized. Check the main process logs for errors.');
+    }
+
+    try {
+      const result = await wingmanChat.sendMessage({ message: userQuery });
+      const text = result.text;
+      return text;
+    } catch (error) {
+      console.error('Error calling Gemini:', error);
+      if (error.response && error.response.promptFeedback) {
+         return 'My safety filters prevented me from responding. Please rephrase your question, focusing on the security rule structure.';
+      }
+      throw new ApplicationError('Failed to get response from Wingman', 500, error.message);
+    }
+  });
 }
 
-// Application lifecycle management
 app.whenReady().then(() => {
   createWindow();
   setupIpcHandlers();
+  initializeWingman();
 });
 
 app.on('window-all-closed', () => {
