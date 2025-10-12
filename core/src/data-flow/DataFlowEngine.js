@@ -1,139 +1,92 @@
 import { ContextMatcher } from "../rule-analysis/ContextMatcher.js";
 import { DataFlowMatcher } from "./DataFlowMatcher.js";
-import { VariableTracer } from "./VariableTracer.js";
+import { CfgBuilder } from "./CfgBuilder.js";
+import { AstNodeMapper } from "./AstNodeMapper.js";
+import { CfgTaintTracer } from "./CfgTaintTracer.js";
 
 /**
- * Orchestrates data flow analysis by combining pattern matching and variable tracing.
- * Main entry point for performing data flow analysis on source code.
+ * Orchestrates data flow analysis by combining pattern matching and CFG-based taint tracing.
  */
 export class DataFlowEngine {
     constructor(patternFinder) {
-        this.matcher = new DataFlowMatcher(new ContextMatcher(patternFinder));
-        this.tracer = new VariableTracer(patternFinder);
+        const contextMatcher = new ContextMatcher(patternFinder);
+        this.matcher = new DataFlowMatcher(contextMatcher);
+        this.cfgBuilder = new CfgBuilder();
+        this.taintTracer = new CfgTaintTracer(contextMatcher);
     }
 
     /**
-     * Analyzes data flow according to given rule
-     * @param {string} sourceCode - Source code to analyze
-     * @param {Object} rule - Rule defining sources, sinks, sanitizers
-     * @param {Object|Array} rule.source - Source patterns
-     * @param {Object|Array} rule.sink - Sink patterns
-     * @param {Object|Array} [rule.sanitizer] - Sanitizer patterns
-     * @param {Object|Array} [rule.propagator] - Propagation patterns
-     * @returns {Promise<Array<Object>>} Found data flows that match rule
+     * Analyzes data flow according to a given rule using a Control Flow Graph.
+     * @param {string} sourceCode - Source code to analyze.
+     * @param {Object} rule - Rule defining sources, sinks, and sanitizers.
+     * @returns {Promise<Array<Object>>} Found data flows that match the rule.
      */
     async analyze(sourceCode, rule) {
         if (!this.isValidRule(rule)) {
             throw new Error("Invalid dataflow rule: missing required properties");
         }
-
+        
+        console.log(`[DEBUG] Starting dataflow analysis for rule: ${rule.id}`);
         const results = [];
-        const processedMatches = new Set();
+        const processedSinks = new Set();
+        
+        const flowProgram = this.cfgBuilder.build(sourceCode);
+        if (!flowProgram) {
+            console.error("[DEBUG] Aborting analysis due to CFG build failure.");
+            return [];
+        }
 
-        // Convert to arrays if not already
-        const sources = Array.isArray(rule.source) ? rule.source : [rule.source];
-        const sinks = Array.isArray(rule.sink) ? rule.sink : [rule.sink];
-        const sanitizers = rule.sanitizer ?
-            Array.isArray(rule.sanitizer) ?
-            rule.sanitizer :
-            [rule.sanitizer] :
-            [];
-        const propagators = rule.propagator ?
-            Array.isArray(rule.propagator) ?
-            rule.propagator :
-            [rule.propagator] :
-            [];
+        const nodeMapper = new AstNodeMapper(flowProgram);
+        
+        const sourceMatches = await this.matcher.findPatternMatches(sourceCode, rule.source);
+        const sinkMatches = await this.matcher.findPatternMatches(sourceCode, rule.sink);
 
-        const sourceMatches = await this.matcher.findPatternMatches(
-            sourceCode,
-            sources,
-        );
+        const sanitizerMatches = await this.matcher.findPatternMatches(sourceCode, rule.sanitizer || []);
 
+        console.log(`[DEBUG] Found ${sourceMatches.length} source(s), ${sinkMatches.length} sink(s), and ${sanitizerMatches.length} potential sanitizer location(s).`);
+        
         for (const sourceMatch of sourceMatches) {
-            const trackedPatterns = await this.buildTrackedPatterns(
-                sourceCode,
-                sourceMatch,
-                propagators,
-            );
+            const sourceEdge = nodeMapper.findCfgEdgeForNode(sourceMatch.node);
+            if (!sourceEdge) continue;
 
-            const sanitizerNodes = await this.matcher.findSanitizerLocations(
+            console.log(`\n[DEBUG] Tracing taint from source: "${sourceMatch.node.text}"`);
+            
+            const finalTaintStates = await this.taintTracer.traceTaint(
+                flowProgram, 
+                sourceEdge, 
+                rule, 
+                sanitizerMatches, 
                 sourceCode,
-                sanitizers,
-                trackedPatterns,
-            );
-
-            const sinkMatches = await this.matcher.findPatternMatches(
-                sourceCode,
-                sinks,
+                nodeMapper
             );
 
             for (const sinkMatch of sinkMatches) {
-                const containsTrackedVar = await this.matcher.containsAnyPattern(
-                    sourceCode,
-                    sinkMatch.node,
-                    trackedPatterns,
-                );
+                const sinkEdge = nodeMapper.findCfgEdgeForNode(sinkMatch.node);
+                if (!sinkEdge) continue;
 
-                if (containsTrackedVar) {
-                    const isSanitized = sanitizerNodes.some((sanitizer) =>
-                        this.matcher.nodeComesFirst(sanitizer, sinkMatch.node),
-                    );
+                const taintAtSinkEntry = finalTaintStates.get(sinkEdge.source.id) || new Set();
+                const usedVars = this.taintTracer.getUsedVariables(sinkEdge.data);
+                
+                console.log(`[DEBUG]  Checking sink "${sinkMatch.node.text}". It uses variables: { ${[...usedVars].join(', ')} }. Tainted vars at this location: { ${[...taintAtSinkEntry].join(', ')} }`);
 
-                    if (!isSanitized) {
-                        const matchKey = sinkMatch.node.text;
-                        if (!processedMatches.has(matchKey)) {
-                            processedMatches.add(matchKey);
-                            results.push({
-                                source: sourceMatch.node,
-                                sink: sinkMatch.node,
-                            });
-                        }
-                    }
+                const isVulnerable = [...usedVars].some(v => taintAtSinkEntry.has(v));
+
+                if (isVulnerable) {
+                  const sinkKey = `${sourceMatch.node.startIndex}-${sourceMatch.node.endIndex}:${sinkMatch.node.startIndex}-${sinkMatch.node.endIndex}`;
+                  if (!processedSinks.has(sinkKey)) {
+                      console.log(`[DEBUG]  VULNERABILITY FOUND: Tainted data from "${sourceMatch.node.text}" reaches sink "${sinkMatch.node.text}"`);
+                      results.push({
+                          source: sourceMatch.node,
+                          sink: sinkMatch.node,
+                      });
+                      processedSinks.add(sinkKey);
+                  }
                 }
             }
         }
-
+        
+        console.log(`[DEBUG] Analysis complete. Found ${results.length} vulnerabilities.`);
         return results;
-    }
-
-    /**
-     * Builds list of patterns to track through code
-     * @param {string} sourceCode - Source code to analyze
-     * @param {Object} sourceMatch - Source pattern match
-     * @param {Object|Array} propagator - Propagation patterns
-     * @returns {Promise<Array<string>>} Patterns to track
-     * @private
-     */
-    async buildTrackedPatterns(sourceCode, sourceMatch, propagators) {
-        const patterns = [sourceMatch.node.text];
-
-        // Add traced variables
-        const tracedVars = await this.tracer.traceVariableFlow(
-            sourceCode,
-            sourceMatch.node.text,
-        );
-
-        for (const {
-                identifier
-            }
-            of tracedVars) {
-            if (identifier?.text) {
-                patterns.push(identifier.text);
-            }
-        }
-
-        // Add propagated variables if propagators exist
-        if (propagators.length > 0) {
-            const propagatedVars = await this.matcher.findPropagatedVariables(
-                sourceCode,
-                propagators,
-                patterns,
-            );
-
-            patterns.push(...propagatedVars);
-        }
-
-        return patterns;
     }
 
     isValidRule(rule) {
