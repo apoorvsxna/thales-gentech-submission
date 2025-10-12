@@ -1,6 +1,18 @@
 {
-  "dependencies": {
-    "acorn": "^8.15.0",
-    "styx": "^0.2.1"
-  }
+    "name": "judge",
+    "version": "1.0.0",
+    "description": "static analysis tool",
+    "main": "index.js",
+    "scripts": {
+        "test": "echo \"Error: no test specified\" && exit 1"
+    },
+    "author": "Apoorv Saxena",
+    "license": "ISC",
+    "dependencies": {
+        "js-yaml": "^4.1.0",
+        "prettier": "^3.4.2",
+        "tree-sitter": "^0.21.1",
+        "tree-sitter-javascript": "^0.23.1"
+    },
+    "type": "module"
 }
