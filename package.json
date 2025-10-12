@@ -1,0 +1,35 @@
+{
+  "name": "scout-sast",
+  "productName": "scout",
+  "version": "1.0.0",
+  "description": "A Static Application Security Testing (SAST) Tool",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron-forge start",
+    "package": "electron-forge package",
+    "make": "electron-forge make",
+    "publish": "electron-forge publish",
+    "lint": "echo \"No linting configured\"",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@electron-forge/cli": "^7.6.1",
+    "@electron-forge/maker-deb": "^7.6.1",
+    "@electron-forge/maker-rpm": "^7.6.1",
+    "@electron-forge/maker-squirrel": "^7.6.1",
+    "@electron-forge/maker-zip": "^7.6.1",
+    "@electron-forge/plugin-auto-unpack-natives": "^7.6.1",
+    "@electron-forge/plugin-fuses": "^7.6.1",
+    "@electron/fuses": "^1.8.0",
+    "@playwright/test": "^1.50.1",
+    "electron": "34.0.2"
+  },
+  "keywords": [],
+  "author": "Apoorv Saxena",
+  "dependencies": {
+    "esprima": "^4.0.1",
+    "ignore": "^7.0.3",
+    "js-yaml": "^4.1.0",
+    "prettier": "^3.4.2"
+  }
+}

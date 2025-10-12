@@ -1,0 +1,124 @@
+- id: node_md5
+  severity: warning
+  message: MD5 is a weak hash which is known to have collision. Use a strong hashing function.
+  rule:
+    pattern: $X.createHash("md5")
+- id: node_sha1
+  severity: warning
+  message: SHA1 is a weak hash which is known to have collision. Use a strong hashing function.
+  rule:
+    pattern: $X.createHash("sha1")
+- id: node_weak_crypto
+  severity: error
+  message: A weak or broken cryptographic algorithm was identified.
+  rule:
+    pattern: $X.createCipher('des', $$$)
+- id: node_insecure_random_generator
+  severity: warning
+  message: pseudoRandomBytes() is a cryptographically weak random number generator.
+  rule:
+    pattern: $X.pseudoRandomBytes($$$)
+
+- id: serializetojs_deserialize
+  severity: error
+  message: User controlled data in 'unserialize()' or 'deserialize()' function can result in Object Injection or Remote Code Injection.
+  rule:
+    pattern: $X.deserialize($$$)
+    follows:
+      pattern: require('serialize-to-js')
+- id: node_deserialize
+  severity: error
+  message: User controlled data in 'unserialize()' or 'deserialize()' function can result in Object Injection or Remote Code Injection.
+  rule:
+    pattern: $X.unserialize($$$)
+    follows:
+      pattern: require('node-serialize')
+
+- id: yaml_deserialize
+  severity: warning
+  message: User controlled data in 'yaml.load()' function can result in Remote Code Injection.
+  rule:
+    pattern: $X.load($$$)
+    follows:
+      pattern: require('js-yaml')
+
+- id: express_bodyparser
+  severity: warning
+  message: POST Request to Express Body Parser 'bodyParser()' can create temporary files and consume space.
+  rule:
+    pattern: $X.bodyParser($$$)
+    inside:
+      pattern: $APP.use($$$)
+    follows:
+      pattern: var $APP = express()
+
+- id: node_tls_reject
+  severity: error
+  message: Setting 'NODE_TLS_REJECT_UNAUTHORIZED' to 0 will allow node server to accept self signed certificates and is not a secure behaviour.
+  rule:
+    pattern: $X.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
+- id: node_tls_reject
+  severity: error
+  message: Setting 'NODE_TLS_REJECT_UNAUTHORIZED' to 0 will allow node server to accept self signed certificates and is not a secure behaviour.
+  rule:
+    pattern: $X.env['NODE_TLS_REJECT_UNAUTHORIZED']= '0'
+- id: node_curl_ssl_verify_disable
+  severity: error
+  message: SSL Certificate verification for node-curl is disabled.
+  rule:
+    pattern: |
+      $X($A,
+      {
+      SSL_VERIFYPEER: 0
+      },
+      $$$)
+
+- id: layer7-dos
+  severity: error
+  message: Layer7 Denial of Service. Looping over user controlled objects can result in DoS.
+  rule:
+    pattern: $OBJ.length
+    inside:
+      pattern: for (var $LOOP=$VAL; $COND; $UPD) {$$$}
+    follows:
+      pattern: var $OBJ = $REQ.body
+
+- id: anti-csrf-control
+  severity: info
+  message: This application has anti CSRF protection which prevents cross site request forgery attacks.
+  rule:
+    pattern: $APP.use(csrf($$$))
+    follows:
+      pattern: const $CSURF = require('csurf')
+- id: anti-csrf-control
+  severity: info
+  message: This application has anti CSRF protection which prevents cross site request forgery attacks.
+  rule:
+    pattern: $APP.use(csurf($$$))
+    follows:
+      pattern: const $CSURF = require('csurf')
+
+- id: node_error_disclosure
+  severity: error
+  message: Error messages with stack traces can expose sensitive information about the application.
+  rule:
+    pattern: $RES.end($ERR)
+    follows:
+      pattern: $ERR = $ERROR.stack
+- id: node_error_disclosure
+  severity: error
+  message: Error messages with stack traces can expose sensitive information about the application.
+  rule:
+    pattern: $RES.send($ERR)
+    follows:
+      pattern: $ERR = $ERROR.stack
+- id: node_error_disclosure
+  severity: warning
+  message: Error messages with stack traces can expose sensitive information about the application.
+  rule:
+    pattern: $RES.send($ERROR.stack)
+- id: node_error_disclosure
+  severity: warning
+  message: Error messages with stack traces can expose sensitive information about the application.
+  rule:
+    pattern: $RES.end($ERROR.stack)
