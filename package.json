@@ -1,6 +1,6 @@
 {
-  "name": "scout-sast",
-  "productName": "scout",
+  "name": "judge-sast",
+  "productName": "judge",
   "version": "1.0.0",
   "description": "A Static Application Security Testing (SAST) Tool",
   "main": "main.js",
