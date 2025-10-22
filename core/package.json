@@ -1,11 +1,22 @@
 {
-    "name": "judge",
-    "version": "1.0.0",
-    "description": "static analysis tool",
-    "main": "index.js",
+    "name": "judge-core",
+    "version": "2.0.0",
+    "description": "Modular static analysis security testing (SAST) library for JavaScript - Production Ready",
+    "main": "src/index.js",
+    "type": "module",
     "scripts": {
         "test": "echo \"Error: no test specified\" && exit 1"
     },
+    "keywords": [
+        "sast",
+        "security",
+        "static-analysis",
+        "vulnerability-detection",
+        "code-analysis",
+        "pattern-matching",
+        "taint-analysis",
+        "dataflow"
+    ],
     "author": "Apoorv Saxena",
     "license": "ISC",
     "dependencies": {
@@ -16,5 +27,11 @@
         "tree-sitter": "^0.21.1",
         "tree-sitter-javascript": "^0.23.1"
     },
-    "type": "module"
+    "exports": {
+        ".": "./src/index.js",
+        "./config": "./src/config/index.js",
+        "./matching": "./src/matching/index.js",
+        "./analysis": "./src/analysis/index.js",
+        "./dataflow": "./src/dataflow/index.js"
+    }
 }
